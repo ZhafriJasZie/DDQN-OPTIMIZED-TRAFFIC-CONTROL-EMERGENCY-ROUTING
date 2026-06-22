@@ -2,17 +2,18 @@ import os
 import sys
 import torch
 import traci
-from state_collector import TrafficObserver
+from state_collector import (
+    TrafficObserver,
+    TLS_ID,
+    STATE_SIZE,
+    ACTION_SIZE,
+    MAX_STEPS,
+    MAX_GREEN_TIME,
+    YELLOW_STEPS,
+    GREEN_STEPS,
+    EMG_CLEAR_BUFFER_STEPS,
+)
 from agent import DDQNAgent
-from train import MAX_GREEN_TIME
-
-# Each phase/action maps to the incoming lanes it serves
-PHASE_LANES = {
-    0: ["E5_0", "E5_1"],    # North
-    1: ["E4_0", "E4_1"],    # East
-    2: ["E6_0", "E6_1"],    # South
-    3: ["-E3_0", "-E3_1"],  # West
-}
 
 # 1. SETUP & CONFIGURATION
 if 'SUMO_HOME' in os.environ:
@@ -21,7 +22,6 @@ if 'SUMO_HOME' in os.environ:
 else:
     sys.exit("Please declare environment variable 'SUMO_HOME'")
 
-MAX_STEPS = 3600
 SUMO_CMD = ["sumo-gui", "-c", "sim.sumocfg", "--start", "--delay", "200"]
 
 def run_static():
@@ -48,7 +48,7 @@ def run_ai():
     print("\n--- Starting AI (DDQN) Run ---")
     model_path = "models/dqn_traffic_ep100.pth"
 
-    agent = DDQNAgent(state_size=24, action_size=4)
+    agent = DDQNAgent(state_size=STATE_SIZE, action_size=ACTION_SIZE)
     try:
         agent.model.load_state_dict(torch.load(model_path, map_location="cpu"))
         agent.model.eval()
@@ -75,49 +75,26 @@ def run_ai():
 
         # A. Empty road: hold and skip the AI
         if sum(state[0::3]) == 0:
-            traci.trafficlight.setPhase("J2", current_phase * 2)
+            traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
             traci.simulationStep()
             step += 1
             total_wait += wait_now()
             continue
 
         # B. Emergency preemption
-        emg_override_action = None
-        best_dist, best_wait = 999, -1
-        for lane_id in observer.incoming_lanes:
-            has_emg, dist, wait = observer.get_emergency_details(lane_id)
-            if has_emg and dist < 100:
-                candidate = None
-                if "E5" in lane_id: candidate = 0
-                elif "E4" in lane_id: candidate = 1
-                elif "E6" in lane_id: candidate = 2
-                elif "-E3" in lane_id: candidate = 3
-                if candidate is not None:
-                    if abs(dist - best_dist) < 5.0:
-                        if wait > best_wait:
-                            emg_override_action, best_dist, best_wait = candidate, dist, wait
-                    elif dist < best_dist:
-                        emg_override_action, best_dist, best_wait = candidate, dist, wait
+        emg_override_action = observer.get_emergency_override()
 
         if emg_override_action is not None:
             if emg_override_action != current_phase:
-                traci.trafficlight.setPhase("J2", (current_phase * 2) + 1)
-                for _ in range(3):
+                traci.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
+                for _ in range(YELLOW_STEPS):
                     traci.simulationStep(); step += 1; total_wait += wait_now()
                 current_phase = emg_override_action
 
-            traci.trafficlight.setPhase("J2", current_phase * 2)
-            served_lanes = PHASE_LANES[current_phase]
-            while step < MAX_STEPS:
-                emg_present = any(
-                    traci.vehicle.getVehicleClass(v) == "emergency"
-                    for l in served_lanes
-                    for v in traci.lane.getLastStepVehicleIDs(l)
-                )
-                if not emg_present:
-                    break
+            traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
+            while step < MAX_STEPS and observer.emergency_present_in_phase(current_phase):
                 traci.simulationStep(); step += 1; total_wait += wait_now()
-            for _ in range(4):
+            for _ in range(EMG_CLEAR_BUFFER_STEPS):
                 traci.simulationStep(); step += 1; total_wait += wait_now()
             green_duration = 0
             continue
@@ -125,21 +102,21 @@ def run_ai():
         # C. AI decision + max-green cap
         action = agent.act(state)
         if green_duration >= MAX_GREEN_TIME:
-            action = (current_phase + 1) % 4
+            action = (current_phase + 1) % ACTION_SIZE
 
         # D. Safe yellow transition
         if action != current_phase:
-            traci.trafficlight.setPhase("J2", (current_phase * 2) + 1)
-            for _ in range(3):
+            traci.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
+            for _ in range(YELLOW_STEPS):
                 traci.simulationStep(); step += 1; total_wait += wait_now()
             current_phase = action
             green_duration = 0
         else:
-            green_duration += 2
+            green_duration += GREEN_STEPS
 
-        # E. Run the chosen green for 2 seconds
-        traci.trafficlight.setPhase("J2", current_phase * 2)
-        for _ in range(2):
+        # E. Run the chosen green for GREEN_STEPS seconds
+        traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
+        for _ in range(GREEN_STEPS):
             traci.simulationStep(); step += 1; total_wait += wait_now()
 
     traci.close()
@@ -156,7 +133,7 @@ if __name__ == "__main__":
         print("1. Run Static Controller (Normal)")
         print("2. Run AI Controller (DDQN)")
         print("3. Exit")
-        
+
         choice = input("Enter your choice (1, 2, or 3): ")
 
         if choice == '1':
