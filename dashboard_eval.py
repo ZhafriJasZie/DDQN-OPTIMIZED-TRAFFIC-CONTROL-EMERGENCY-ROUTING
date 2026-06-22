@@ -12,9 +12,7 @@ from state_collector import (
     ACTION_SIZE,
     MAX_STEPS,
     MAX_GREEN_TIME,
-    YELLOW_STEPS,
     GREEN_STEPS,
-    EMG_CLEAR_BUFFER_STEPS,
 )
 
 # 1. ENVIRONMENT CONFIGURATION
@@ -144,21 +142,10 @@ def run_dual_sim():
             emg_override_action = obs_ai.get_emergency_override()
 
             if emg_override_action is not None:
-                if emg_override_action != ai_current_phase:
-                    c_ai.trafficlight.setPhase(TLS_ID, (ai_current_phase * 2) + 1)
-                    for _ in range(YELLOW_STEPS):
-                        step_ai_env()
-                    ai_current_phase = emg_override_action
-
-                c_ai.trafficlight.setPhase(TLS_ID, ai_current_phase * 2)
-
-                while ai_step < MAX_STEPS and obs_ai.emergency_present_in_phase(ai_current_phase):
-                    step_ai_env()  # Uses the synchronized helper function
-
-                # Safety buffer for full junction clearing
-                for _ in range(EMG_CLEAR_BUFFER_STEPS):
-                    step_ai_env()
-
+                ai_current_phase = obs_ai.preempt_emergency(
+                    emg_override_action, ai_current_phase, step_ai_env,
+                    within_budget=lambda: ai_step < MAX_STEPS,
+                )
                 green_duration = 0
                 continue
 
@@ -174,18 +161,13 @@ def run_dual_sim():
 
             # Continuous Safe Transitions Implementation
             if action != ai_current_phase:
-                c_ai.trafficlight.setPhase(TLS_ID, (ai_current_phase * 2) + 1)
-                for _ in range(YELLOW_STEPS):
-                    step_ai_env()
-                ai_current_phase = action
+                ai_current_phase = obs_ai.switch_to_phase(action, ai_current_phase, step_ai_env)
                 green_duration = 0
             else:
                 green_duration += GREEN_STEPS
 
-            # Keep-or-Switch green window
-            c_ai.trafficlight.setPhase(TLS_ID, ai_current_phase * 2)
-            for _ in range(GREEN_STEPS):
-                step_ai_env()
+            # Keep-or-Switch green window (eval runner: no mid-green interruption)
+            obs_ai.run_green(ai_current_phase, step_ai_env)
 
         # C. LIVE UPDATE DASHBOARD (Triggered on clean step intersections)
         current_length = min(len(bq_hist), len(aq_hist))

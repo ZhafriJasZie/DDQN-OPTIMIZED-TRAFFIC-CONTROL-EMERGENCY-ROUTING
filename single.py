@@ -9,9 +9,7 @@ from state_collector import (
     ACTION_SIZE,
     MAX_STEPS,
     MAX_GREEN_TIME,
-    YELLOW_STEPS,
     GREEN_STEPS,
-    EMG_CLEAR_BUFFER_STEPS,
 )
 from agent import DDQNAgent
 
@@ -67,6 +65,13 @@ def run_ai():
     def wait_now():
         return sum(traci.lane.getWaitingTime(l) for l in observer.incoming_lanes)
 
+    def advance():
+        # One simulation step plus this run's wait accumulation.
+        nonlocal step, total_wait
+        traci.simulationStep()
+        step += 1
+        total_wait += wait_now()
+
     while step < MAX_STEPS:
         if traci.simulation.getMinExpectedNumber() <= 0:
             break
@@ -76,26 +81,17 @@ def run_ai():
         # A. Empty road: hold and skip the AI
         if sum(state[0::3]) == 0:
             traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-            traci.simulationStep()
-            step += 1
-            total_wait += wait_now()
+            advance()
             continue
 
         # B. Emergency preemption
         emg_override_action = observer.get_emergency_override()
 
         if emg_override_action is not None:
-            if emg_override_action != current_phase:
-                traci.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
-                for _ in range(YELLOW_STEPS):
-                    traci.simulationStep(); step += 1; total_wait += wait_now()
-                current_phase = emg_override_action
-
-            traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-            while step < MAX_STEPS and observer.emergency_present_in_phase(current_phase):
-                traci.simulationStep(); step += 1; total_wait += wait_now()
-            for _ in range(EMG_CLEAR_BUFFER_STEPS):
-                traci.simulationStep(); step += 1; total_wait += wait_now()
+            current_phase = observer.preempt_emergency(
+                emg_override_action, current_phase, advance,
+                within_budget=lambda: step < MAX_STEPS,
+            )
             green_duration = 0
             continue
 
@@ -106,18 +102,13 @@ def run_ai():
 
         # D. Safe yellow transition
         if action != current_phase:
-            traci.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
-            for _ in range(YELLOW_STEPS):
-                traci.simulationStep(); step += 1; total_wait += wait_now()
-            current_phase = action
+            current_phase = observer.switch_to_phase(action, current_phase, advance)
             green_duration = 0
         else:
             green_duration += GREEN_STEPS
 
-        # E. Run the chosen green for GREEN_STEPS seconds
-        traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-        for _ in range(GREEN_STEPS):
-            traci.simulationStep(); step += 1; total_wait += wait_now()
+        # E. Run the chosen green (eval runner: no mid-green interruption)
+        observer.run_green(current_phase, advance)
 
     traci.close()
     print("\n==================================================")

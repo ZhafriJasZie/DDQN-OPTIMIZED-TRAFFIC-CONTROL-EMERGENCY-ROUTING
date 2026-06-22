@@ -11,9 +11,7 @@ from state_collector import (
     ACTION_SIZE,
     MAX_STEPS,
     MAX_GREEN_TIME,
-    YELLOW_STEPS,
     GREEN_STEPS,
-    EMG_CLEAR_BUFFER_STEPS,
 )
 from agent import DDQNAgent
 
@@ -35,6 +33,12 @@ def run_training_episode(episode, agent, observer):
     green_duration = 0 # Track how long the current lane has been green
     step = 0
 
+    def advance():
+        # One simulation step plus this episode's step bookkeeping.
+        nonlocal step
+        traci.simulationStep()
+        step += 1
+
     while step < MAX_STEPS:
         if traci.simulation.getMinExpectedNumber() <= 0:
             break
@@ -43,8 +47,7 @@ def run_training_episode(episode, agent, observer):
         # If intersection is completely empty, hold current light and skip AI query
         if sum(state[0::3]) == 0:
             traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-            traci.simulationStep()
-            step += 1
+            advance()
             state = observer.get_current_state()
             prev_wait = sum(state[1::3])
             continue
@@ -53,29 +56,10 @@ def run_training_episode(episode, agent, observer):
         emg_override_action = observer.get_emergency_override()
 
         if emg_override_action is not None:
-            # If ambulance is on a red lane, force transition safely
-            if emg_override_action != current_phase:
-                # Yellow clearance phase
-                traci.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
-                for _ in range(YELLOW_STEPS):
-                    traci.simulationStep()
-                    step += 1
-                current_phase = emg_override_action
-
-            # Lock Green light until ambulance clears the intersection
-            traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-
-            # Hold green only until the ambulance on THIS direction clears.
-            # Watching every lane deadlocked when a second ambulance sat on a red approach.
-            while step < MAX_STEPS and observer.emergency_present_in_phase(current_phase):
-                traci.simulationStep()
-                step += 1
-
-            # Safety buffer for full junction clearing
-            for _ in range(EMG_CLEAR_BUFFER_STEPS):
-                traci.simulationStep()
-                step += 1
-
+            current_phase = observer.preempt_emergency(
+                emg_override_action, current_phase, advance,
+                within_budget=lambda: step < MAX_STEPS,
+            )
             state = observer.get_current_state()
             prev_wait = sum(state[1::3])
             green_duration = 0
@@ -91,31 +75,14 @@ def run_training_episode(episode, agent, observer):
 
         # D. TRANSITION LOGIC EXECUTION (Safe Yellow Transitions)
         if action != current_phase:
-            # 1. Trigger corresponding Yellow Phase (Green Phase index * 2 + 1)
-            yellow_phase_index = (current_phase * 2) + 1
-            traci.trafficlight.setPhase(TLS_ID, yellow_phase_index)
-
-            # 2. Run yellow light. Cross-traffic stops, wait times build up!
-            for _ in range(YELLOW_STEPS):
-                traci.simulationStep()
-                step += 1
-
-            # Update state parameters to reflect the switch
-            current_phase = action
+            current_phase = observer.switch_to_phase(action, current_phase, advance)
             green_duration = 0
         else:
             # If keeping phase, increment duration counter
             green_duration += GREEN_STEPS
 
-        # E. EXECUTE THE CHOSEN ACTION (Green light runs for GREEN_STEPS seconds)
-        traci.trafficlight.setPhase(TLS_ID, current_phase * 2)
-        for _ in range(GREEN_STEPS):
-            # Interception Check: Wake up if ambulance appears!
-            if observer.emergency_in_range():
-                break # Break out of the green early to switch the light!
-
-            traci.simulationStep()
-            step += 1
+        # E. EXECUTE THE CHOSEN ACTION (interrupt the green early if an EV appears)
+        observer.run_green(current_phase, advance, intercept=True)
 
         # F. OBSERVE NEW STATE & CALCULATE REWARD
         next_state = observer.get_current_state()

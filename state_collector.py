@@ -146,3 +146,47 @@ class TrafficObserver:
             if any(self.conn.vehicle.getVehicleClass(v) == "emergency" for v in vehs):
                 return True
         return False
+
+    # ------------------------------------------------------------------
+    # Signal control helpers
+    # These drive the traffic light through the shared keep-or-switch and
+    # preemption sequences. Each caller passes an `advance` callback that runs
+    # one simulation step plus that caller's own bookkeeping (reward stepping,
+    # wait accumulation, dashboard sampling, ...), so the control flow lives
+    # here once while the measurement stays with the caller.
+    # ------------------------------------------------------------------
+
+    def switch_to_phase(self, target_phase, current_phase, advance):
+        """Run a yellow clearance (only if the phase actually changes) and move
+        to `target_phase`. Returns the new current phase."""
+        if target_phase != current_phase:
+            self.conn.trafficlight.setPhase(TLS_ID, (current_phase * 2) + 1)
+            for _ in range(YELLOW_STEPS):
+                advance()
+        return target_phase
+
+    def run_green(self, phase, advance, intercept=False):
+        """Set `phase` green and advance GREEN_STEPS. When `intercept` is True,
+        break early if an EV enters range (training-time interruption)."""
+        self.conn.trafficlight.setPhase(TLS_ID, phase * 2)
+        for _ in range(GREEN_STEPS):
+            if intercept and self.emergency_in_range():
+                break
+            advance()
+
+    def preempt_emergency(self, override_action, current_phase, advance, within_budget):
+        """Switch to the EV's phase, hold green until it clears, then run a
+        clearance buffer. `within_budget` returns True while steps remain.
+        Returns the new current phase."""
+        current_phase = self.switch_to_phase(override_action, current_phase, advance)
+        self.conn.trafficlight.setPhase(TLS_ID, current_phase * 2)
+
+        # Hold green only until the ambulance on THIS direction clears.
+        while within_budget() and self.emergency_present_in_phase(current_phase):
+            advance()
+
+        # Safety buffer for full junction clearing
+        for _ in range(EMG_CLEAR_BUFFER_STEPS):
+            advance()
+
+        return current_phase
