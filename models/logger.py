@@ -25,7 +25,8 @@ def run_simulation_with_logging(end_time=3600):
             cumulative_waiting_time += traci.vehicle.getWaitingTime(veh_id)
             
             # 3. Detect Emergency Vehicles (Objective: Priority Handling) [cite: 34, 47]
-            if traci.vehicle.getTypeID(veh_id) == "emergency":
+            # Use vClass for consistency with the rest of the codebase.
+            if traci.vehicle.getVehicleClass(veh_id) == "emergency":
                 emergency_detected = True
 
         # 4. Report by Step Range every 'interval'
@@ -48,6 +49,7 @@ def run_simulation_with_logging(end_time=3600):
     print("Simulation limit reached. Closing TraCI...")
     traci.close()
 
-# Start TraCI with your specific config file
-traci.start(["sumo-gui", "-c", "sim.sumocfg"])
-run_simulation_with_logging(end_time=3600) 
+if __name__ == "__main__":
+    # Start TraCI with your specific config file
+    traci.start(["sumo-gui", "-c", "sim.sumocfg"])
+    run_simulation_with_logging(end_time=3600)
