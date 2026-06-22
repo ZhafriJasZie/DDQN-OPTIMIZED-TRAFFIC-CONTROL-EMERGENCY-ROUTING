@@ -1,0 +1,58 @@
+<routes>
+    <vType id="car" vClass="passenger" accel="2.6" decel="4.5" sigma="0.5" length="5" minGap="2.5" maxSpeed="13.89" guiShape="passenger"/>
+    
+    <vType id="emergency" vClass="emergency" accel="3.5" decel="5.0" length="6" color="red" guiShape="emergency" maxSpeed="13.89">
+    </vType>
+
+
+    <route id="RT_N_S" edges="E5 -E6"/>
+    <route id="RT_N_W" edges="E5 E3"/>
+    <route id="RT_N_E" edges="E5 -E4"/>
+    <route id="RT_S_N" edges="E6 -E5"/>
+    <route id="RT_S_E" edges="E6 -E4"/>
+    <route id="RT_S_W" edges="E6 E3"/>
+    <route id="RT_E_W" edges="E4 E3"/>
+    <route id="RT_E_N" edges="E4 -E5"/>
+    <route id="RT_E_S" edges="E4 -E6"/>
+    <route id="RT_W_E" edges="-E3 -E4"/>
+    <route id="RT_W_S" edges="-E3 -E6"/>
+    <route id="RT_W_N" edges="-E3 -E5"/>
+    
+
+    <routeDistribution id="DIST_N">
+        <route refId="RT_N_S" probability="0.80"/>
+        <route refId="RT_N_W" probability="0.10"/>
+        <route refId="RT_N_E" probability="0.10"/>
+    </routeDistribution>
+    <routeDistribution id="DIST_S">
+        <route refId="RT_S_N" probability="0.80"/>
+        <route refId="RT_S_E" probability="0.10"/>
+        <route refId="RT_S_W" probability="0.10"/>
+    </routeDistribution>
+    <routeDistribution id="DIST_E">
+        <route refId="RT_E_W" probability="0.80"/>
+        <route refId="RT_E_N" probability="0.10"/>
+        <route refId="RT_E_S" probability="0.10"/>
+    </routeDistribution>
+    <routeDistribution id="DIST_W">
+        <route refId="RT_W_E" probability="0.80"/>
+        <route refId="RT_W_S" probability="0.10"/>
+        <route refId="RT_W_N" probability="0.10"/>
+    </routeDistribution>
+
+    <flow id="F_low_N" type="car" route="DIST_N" begin="0" end="900" probability="0.12" departLane="random" departPos="base"/>
+    <flow id="F_low_S" type="car" route="DIST_S" begin="0" end="900" probability="0.12" departLane="random" departPos="base"/>
+
+
+    <vehicle id="EV_Scenario1_East" type="emergency" depart="100" route="RT_E_W" />
+
+    <vehicle id="EV_Scenario2_East" type="emergency" depart="200" route="RT_E_W" departPos="0" />
+    <vehicle id="EV_Scenario2_West" type="emergency" depart="200" route="RT_N_S" departPos="0" />
+
+    <vehicle id="EV_Scenario3_West" type="emergency" depart="300" route="RT_W_E" departPos="0" />
+    <vehicle id="EV_Scenario3_East" type="emergency" depart="305" route="RT_E_W" departPos="100" />
+
+    <vehicle id="EV_Scenario4_West_1" type="emergency" depart="400" route="RT_W_E" />
+    <vehicle id="EV_Scenario4_West_2" type="emergency" depart="420" route="RT_W_E" />
+
+</routes>

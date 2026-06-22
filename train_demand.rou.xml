@@ -1,0 +1,17 @@
+<routes>
+    <vTypeDistribution id="mixed_traffic">
+        <vType id="car" vClass="passenger" accel="2.6" decel="4.5" sigma="0.5" length="5" minGap="2.5" maxSpeed="13.89" guiShape="passenger" probability="0.95"/>
+        <vType id="emergency" vClass="emergency" accel="3.5" decel="5.0" length="6" color="red" guiShape="emergency" maxSpeed="13.89" probability="0.05">
+        </vType>
+    </vTypeDistribution>
+
+    <route id="RT_N_S" edges="E5 -E6"/>
+    <route id="RT_S_N" edges="E6 -E5"/>
+    <route id="RT_E_W" edges="E4 E3"/>
+    <route id="RT_W_E" edges="-E3 -E4"/>
+
+    <flow id="f_N" type="mixed_traffic" route="RT_N_S" begin="0" end="3600" probability="0.026" departLane="random"/>
+    <flow id="f_S" type="mixed_traffic" route="RT_S_N" begin="0" end="3600" probability="0.026" departLane="random"/>
+    <flow id="f_E" type="mixed_traffic" route="RT_E_W" begin="0" end="3600" probability="0.026" departLane="random"/>
+    <flow id="f_W" type="mixed_traffic" route="RT_W_E" begin="0" end="3600" probability="0.026" departLane="random"/>
+</routes>
