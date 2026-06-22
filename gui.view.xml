@@ -1,0 +1,5 @@
+<viewsettings>
+    <!-- Built-in "real world" scheme: cleaner, textured look than the bare
+         default. Loaded via the gui-settings-file option. -->
+    <scheme name="real world"/>
+</viewsettings>
